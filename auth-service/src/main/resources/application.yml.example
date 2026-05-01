@@ -1,0 +1,37 @@
+server:
+  port: 8083
+
+# ─────────────────────────────────────────────
+#  Keycloak Admin Client configuration
+#  These credentials let auth-service create
+#  users and assign roles via the Admin REST API.
+# ─────────────────────────────────────────────
+app:
+  keycloak:
+    server-url: http://localhost:8080
+    realm: university-realm
+    admin:
+      client-id: admin-cli
+      username: username-admin-keycloak             # ← your Keycloak admin username
+      password: password-admin-keycloak             # ← your Keycloak admin password
+
+# ─────────────────────────────────────────────
+#  Registration business rules
+#  Values here are read by @ConfigurationProperties
+#  so you never hard-code them in Java.
+# ─────────────────────────────────────────────
+registration:
+  professor-email-domain: "@university.com"
+  professor-invite-code: PROF2026
+
+# ─────────────────────────────────────────────
+#  Spring Security — permit everything on this
+#  service. Auth-service is an internal tool,
+#  not a user-facing protected app.
+# ─────────────────────────────────────────────
+spring:
+  security:
+    user:
+      name: disabled          # disables auto-generated password log noise
+  thymeleaf:
+    cache: false

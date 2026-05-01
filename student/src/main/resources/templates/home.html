@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+	<title>Student Home</title>
+	<link href="https://maxcdn.bootstrapcdn.com/bootstrap/4.0.0-beta/css/bootstrap.min.css" rel="stylesheet"
+	      integrity="sha384-/Y6pD6FV/Vv2HJnA6t+vslU6fwYXjCFtcEpHbNJ0lyAFsXTsjBbfaDjzALeQsN6M" crossorigin="anonymous">
+</head>
+<body>
+<div class="container mt-5">
+
+	<h2>🎓 Student Portal</h2>
+	<hr>
+
+	<p>Welcome, <strong th:text="${#authentication.getPrincipal().getPreferredUsername()}"></strong>!</p>
+	<p>Email: <span th:text="${#authentication.getPrincipal().getClaim('email')}"></span></p>
+
+	<div class="mt-4">
+		<!-- This link is visible to everyone, but only PROFESSOR can access the page -->
+		<a href="/manage-students" class="btn btn-warning">Manage Students (PROFESSOR only)</a>
+		<a href="/logout" class="btn btn-outline-danger ml-2">Logout</a>
+	</div>
+
+	<div class="mt-4 alert alert-info">
+		<strong>SSO Active:</strong> You are logged in via Keycloak (<code>university-realm</code>).
+		Logging out here will also end your Keycloak session.
+	</div>
+
+</div>
+</body>
+</html>

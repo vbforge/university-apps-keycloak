@@ -1,0 +1,23 @@
+server:
+  port: 8081
+
+spring:
+  datasource:
+    url: jdbc:mysql://localhost:3306/DB_NAME
+    username: your-db-username
+    password: your-db-password
+  security:
+    oauth2:
+      client:
+        provider:
+          keycloak:
+            issuer-uri: http://localhost:8080/realms/university-realm
+            user-name-attribute: preferred_username
+        registration:
+          keycloak:
+            client-id: student-app
+            client-secret: Lp2H4khomwFSSSSECTRETTTTgNgE8Lwy86qpBiOs
+            scope: openid,profile,email
+            provider: keycloak
+            authorization-grant-type: authorization_code
+            redirect-uri: http://localhost:8081/login/oauth2/code/keycloak

@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+    <title>Register — University Portal</title>
+    <link href="https://maxcdn.bootstrapcdn.com/bootstrap/4.0.0-beta/css/bootstrap.min.css" rel="stylesheet"
+          integrity="sha384-/Y6pD6FV/Vv2HJnA6t+vslU6fwYXjCFtcEpHbNJ0lyAFsXTsjBbfaDjzALeQsN6M" crossorigin="anonymous">
+</head>
+<body>
+<div class="container mt-5" style="max-width: 520px;">
+
+    <h2>🎓 University Registration</h2>
+    <hr>
+
+    <!-- Success alert (hidden initially, shown by JS after successful registration) -->
+    <div id="alert-success" class="alert alert-success" style="display: none;">
+        <strong>✅ Registration successful!</strong>
+        <span id="success-message"></span>
+        <br>
+        <a href="http://localhost:8081" class="btn btn-sm btn-success mt-2">Go to Student App</a>
+        <a href="http://localhost:8082" class="btn btn-sm btn-primary mt-2 ml-2">Go to Professor App</a>
+    </div>
+
+    <!-- Error alert (hidden initially, shown by JS on failure) -->
+    <div id="alert-error" class="alert alert-danger" style="display: none;">
+        <strong>❌ Registration failed:</strong>
+        <div id="error-message"></div>
+    </div>
+
+    <!-- Registration Form -->
+    <form id="register-form">
+
+        <div class="form-group">
+            <label for="username">Username</label>
+            <input type="text" class="form-control" id="username" placeholder="e.g. john_doe" required>
+        </div>
+
+        <div class="form-group">
+            <label for="email">Email address</label>
+            <input type="email" class="form-control" id="email" placeholder="e.g. john@gmail.com" required>
+            <small class="form-text text-muted">
+                Professors must use a <code>@university.com</code> email.
+            </small>
+        </div>
+
+        <div class="form-group">
+            <label for="password">Password</label>
+            <input type="password" class="form-control" id="password" placeholder="Min. 6 characters" required>
+        </div>
+
+        <div class="form-group">
+            <label for="role">Role</label>
+            <select class="form-control" id="role" onchange="toggleInviteCode()">
+                <option value="STUDENT">Student</option>
+                <option value="PROFESSOR">Professor</option>
+            </select>
+        </div>
+
+        <!-- Invite code field — only shown when PROFESSOR is selected -->
+        <div class="form-group" id="invite-code-group" style="display: none;">
+            <label for="inviteCode">Invite Code</label>
+            <input type="text" class="form-control" id="inviteCode" placeholder="e.g. PROF2026">
+            <small class="form-text text-muted">
+                Required for professor registration. Contact your department coordinator.
+            </small>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-block">Register</button>
+
+    </form>
+
+    <div class="mt-3 alert alert-info">
+        <strong>Already have an account?</strong><br>
+        <a href="http://localhost:8081">→ Student App Login</a><br>
+        <a href="http://localhost:8082">→ Professor App Login</a>
+    </div>
+
+</div>
+
+<script>
+    /**
+     * Shows or hides the invite code input depending on selected role.
+     * Called every time the role dropdown changes.
+     */
+    function toggleInviteCode() {
+        const role = document.getElementById('role').value;
+        const inviteGroup = document.getElementById('invite-code-group');
+        inviteGroup.style.display = (role === 'PROFESSOR') ? 'block' : 'none';
+    }
+
+    /**
+     * Submits the registration form as a JSON POST to /api/auth/register.
+     * Displays success or error feedback without a page reload.
+     */
+    document.getElementById('register-form').addEventListener('submit', async function (e) {
+        e.preventDefault();  // prevent default form submit (page reload)
+
+        // Hide previous alerts
+        document.getElementById('alert-success').style.display = 'none';
+        document.getElementById('alert-error').style.display = 'none';
+
+        const role = document.getElementById('role').value;
+
+        const body = {
+            username: document.getElementById('username').value.trim(),
+            email: document.getElementById('email').value.trim(),
+            password: document.getElementById('password').value,
+            role: role,
+            inviteCode: role === 'PROFESSOR' ? document.getElementById('inviteCode').value.trim() : null
+        };
+
+        try {
+            const response = await fetch('/api/auth/register', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+
+            const data = await response.json();
+
+            if (response.ok) {
+                // Success — show success message and hide the form
+                document.getElementById('success-message').textContent =
+                    ' Welcome, ' + data.username + '! You registered as ' + data.role + '.';
+                document.getElementById('alert-success').style.display = 'block';
+                document.getElementById('register-form').style.display = 'none';
+            } else {
+                // Server returned an error — show the error details
+                let errorText = '';
+                if (typeof data === 'object') {
+                    // Could be a field validation map or a single { error: "..." } object
+                    errorText = Object.entries(data)
+                        .map(([key, val]) => '<strong>' + key + ':</strong> ' + val)
+                        .join('<br>');
+                } else {
+                    errorText = String(data);
+                }
+                document.getElementById('error-message').innerHTML = errorText;
+                document.getElementById('alert-error').style.display = 'block';
+            }
+        } catch (err) {
+            document.getElementById('error-message').textContent = 'Network error. Is auth-service running?';
+            document.getElementById('alert-error').style.display = 'block';
+        }
+    });
+</script>
+</body>
+</html>

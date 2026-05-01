@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+	<title>Manage Students</title>
+	<link href="https://maxcdn.bootstrapcdn.com/bootstrap/4.0.0-beta/css/bootstrap.min.css" rel="stylesheet"
+	      integrity="sha384-/Y6pD6FV/Vv2HJnA6t+vslU6fwYXjCFtcEpHbNJ0lyAFsXTsjBbfaDjzALeQsN6M" crossorigin="anonymous">
+</head>
+<body>
+<div class="container mt-5">
+
+	<h2>📋 Manage Students</h2>
+	<hr>
+
+	<p>This page is restricted to users with the <code>PROFESSOR</code> role.</p>
+	<p>Logged in as: <strong th:text="${#authentication.getPrincipal().getPreferredUsername()}"></strong></p>
+
+	<div class="mt-3">
+		<a href="/home" class="btn btn-secondary">← Back to Home</a>
+		<a href="/logout" class="btn btn-outline-danger ml-2">Logout</a>
+	</div>
+
+</div>
+</body>
+</html>
