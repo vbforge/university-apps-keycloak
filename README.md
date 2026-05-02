@@ -5,6 +5,22 @@ and two separate Spring Boot applications as protected clients.
 
 ---
 
+### SCREENSHOTS
+
+![](pictures/login-professor.png)
+![](pictures/login-student.png)
+![](pictures/professor1.png)
+![](pictures/professor2.png)
+![](pictures/professor3.png)
+![](pictures/professor4.png)
+![](pictures/professor5.png)
+![](pictures/professor6.png)
+![](pictures/professor7.png)
+![](pictures/professor8.png)
+![](pictures/registration-form.png)
+
+---
+
 ## What is SSO and why does it matter?
 
 **Single Sign-On** means a user logs in once and gains access to multiple independent applications — without
@@ -121,19 +137,42 @@ university-apps/
 │           ├── manage-students.html
 │           └── access-denied.html
 │
-└── student-app/                       # Port 8081
-    ├── src/main/java/com/vbforge/student/
-    │   ├── StudentApplication.java
+├── student-app/                       # Port 8081
+│   ├── src/main/java/com/vbforge/student/
+│   │   ├── StudentApplication.java
+│   │   ├── controller/
+│   │   │   └── StudentController.java
+│   │   └── security/
+│   │       └── SecurityConfig.java
+│   └── src/main/resources/
+│       ├── application.yml
+│       └── templates/
+│           ├── home.html
+│           ├── manage-students.html
+│           └── access-denied.html
+│
+└── auth-service/                      # Port 8083
+    ├── src/main/java/com/vbforge/auth/
+    │   ├── AuthServiceApplication.java
+    │   ├── config/
+    │   │   ├── KeycloakAdminConfig.java   # Keycloak admin client bean
+    │   │   └── SecurityConfig.java        # Permits all — internal service
     │   ├── controller/
-    │   │   └── StudentController.java
-    │   └── security/
-    │       └── SecurityConfig.java
+    │   │   └── AuthController.java        # GET /register, POST /api/auth/register
+    │   ├── dto/
+    │   │   ├── RegisterRequest.java
+    │   │   └── RegisterResponse.java
+    │   ├── exception/
+    │   │   ├── RegistrationException.java
+    │   │   └── GlobalExceptionHandler.java
+    │   ├── service/
+    │   │   └── AuthService.java
+    │   └── service/impl/
+    │       └── AuthServiceImpl.java       # Core registration logic
     └── src/main/resources/
         ├── application.yml
         └── templates/
-            ├── home.html
-            ├── manage-students.html
-            └── access-denied.html
+            └── register.html              # Registration UI page
 ```
 
 ---
@@ -160,6 +199,13 @@ university-apps/
 | GET | `/access-denied` | public | Access denied page |
 | GET | `/logout` | any authenticated | Logs out locally and ends Keycloak session |
 
+### Auth Service (`http://localhost:8083`)
+
+| Method | Path | Role required | Description |
+|--------|------|--------------|-------------|
+| GET | `/register` | public | Registration UI page |
+| POST | `/api/auth/register` | public | JSON registration endpoint |
+
 ---
 
 ## Keycloak setup checklist
@@ -172,9 +218,11 @@ Before running the apps, verify the following in your Keycloak admin (`http://lo
 **Clients**
 - [x] `professor-app` client created
   - Valid redirect URI: `http://localhost:8082/login/oauth2/code/keycloak`
+  - Valid post logout redirect URI: `http://localhost:8082`
   - Web origin: `http://localhost:8082`
 - [x] `student-app` client created
   - Valid redirect URI: `http://localhost:8081/login/oauth2/code/keycloak`
+  - Valid post logout redirect URI: `http://localhost:8081`
   - Web origin: `http://localhost:8081`
 
 **Realm roles**
@@ -210,7 +258,13 @@ cd professor-app
 # Terminal 3 — Student App
 cd student-app
 ./mvnw spring-boot:run
+
+# Terminal 4 — Auth Service (registration)
+cd auth-service
+./mvnw spring-boot:run
 ```
+
+Registration UI: **`http://localhost:8083/register`**
 
 ---
 
@@ -256,6 +310,243 @@ This is the key test that proves SSO is working.
 
 ---
 
+---
+
+## Auth Service — custom registration
+
+The `auth-service` (port `8083`) is a dedicated Spring Boot application that handles user registration
+without using the Keycloak UI. Student and Professor App users are created here and immediately appear
+in Keycloak's `university-realm` — ready to log in via SSO.
+
+### Why a separate service?
+
+Separating registration from the protected apps keeps each app focused on one responsibility. The
+student-app and professor-app know nothing about how users are created — they only care about validating
+the JWT they receive from Keycloak. This is the standard microservice pattern for identity management.
+
+### How registration works
+
+```
+Browser → POST /api/auth/register → AuthServiceImpl → Keycloak Admin REST API
+                                                            ↓
+                                                    1. Create user
+                                                    2. Set password
+                                                    3. Assign realm role
+```
+
+The service uses the **Keycloak Admin Client** — a Java library that wraps Keycloak's Admin REST API.
+It authenticates with Keycloak using `admin-cli` credentials from the `master` realm (the admin realm),
+then performs all operations against `university-realm`.
+
+### Role-based registration rules
+
+| Role | Email requirement | Invite code required |
+|------|------------------|---------------------|
+| `STUDENT` | Any valid email | No |
+| `PROFESSOR` | Must end with `@university.com` | Yes (`PROF2026`) |
+
+These rules are enforced in `AuthServiceImpl.validateRoleRules()` before any call is made to Keycloak.
+If a user tries to claim `PROFESSOR` without a university email or the correct invite code, they get a
+`400 Bad Request` — Keycloak is never contacted. This prevents privilege escalation.
+
+### The three-step Keycloak Admin flow
+
+Every registration goes through exactly three Admin API calls:
+
+```java
+// Step 1 — Create the user, get back a 201 with Location header
+Response response = usersResource.create(user);
+String userId = extractUserIdFromLocation(response);   // parse UUID from Location URL
+
+// Step 2 — Set the password (separate call — Keycloak separates identity from credentials)
+usersResource.get(userId).resetPassword(credential);
+
+// Step 3 — Assign the realm role by name
+RoleRepresentation role = realmResource.roles().get(roleName).toRepresentation();
+realmResource.users().get(userId).roles().realmLevel().add(List.of(role));
+```
+
+The reason password is a separate call is intentional in Keycloak's design — it lets admins create
+users first and set credentials later (e.g. send a "set your password" email). In this service we do
+both immediately.
+
+### Configuration
+
+All registration rules are config-driven in `application.yml` — no hard-coded strings in Java:
+
+```yaml
+app:
+  keycloak:
+    server-url: http://localhost:8080
+    realm: university-realm
+    admin:
+      client-id: admin-cli
+      username: your-credentials
+      password: your-credentials
+
+registration:
+  professor-email-domain: "@university.com"
+  professor-invite-code: PROF2026
+```
+
+To change the invite code or allowed email domain, edit `application.yml` and restart. No code changes needed.
+
+---
+
+## Custom login theme
+
+When users are redirected to Keycloak for authentication, they see the `university-theme` — a fully
+custom login UI that matches the Bootstrap 4 style used across the student-app, professor-app, and
+auth-service pages.
+
+### Why NOT to host your own login form in Spring Boot
+
+A common mistake is to build a Spring Boot login form that collects credentials and sends them directly
+to Keycloak using the Resource Owner Password Credentials (ROPC) grant. **Do not do this.**
+
+- ROPC is deprecated in OAuth 2.1 and disabled by default in newer Keycloak versions
+- It bypasses all of Keycloak's security features: MFA, brute-force lockout, suspicious login detection
+- It breaks SSO — each app would have its own login form with no shared session
+- The user's password travels through your app server instead of going directly to Keycloak
+
+The correct approach is a **Keycloak login theme** — FreeMarker templates that Keycloak renders
+instead of its default pages. The OAuth2 redirect flow stays 100% identical, only the visual changes.
+
+### Theme folder structure
+
+```
+keycloak-26.x/themes/university-theme/
+├── theme.properties
+└── login/
+    ├── login.ftl                  # Custom login form — standalone HTML
+    ├── template.ftl               # Base layout macro used by other pages
+    ├── logout-confirm.ftl         # Auto-submits logout confirmation
+    ├── info.ftl                   # Post-logout redirect page
+    ├── error.ftl                  # Error page
+    ├── login-update-profile.ftl   # Profile completion on first login
+    └── resources/
+        └── css/
+            └── login.css          # Custom styles matching Bootstrap 4
+```
+
+> **Important for Keycloak 26:** The `ThemeTemplateLoader` does not inherit `.ftl` files from the
+> parent theme. Every template that can be rendered during the login/logout flow must be physically
+> present in your theme folder. Only messages and static resources (CSS, images) are inherited from
+> `parent=keycloak`.
+
+### What each file does
+
+`login.ftl` is written as a complete standalone HTML file (no `#import` of `template.ftl`) because
+Keycloak 26's FreeMarker loader resolves `#import` statements only within your own theme folder.
+All other pages use `<#import "template.ftl" as layout>` normally since `template.ftl` is present.
+
+`logout-confirm.ftl` auto-submits the Keycloak logout confirmation form via JavaScript — no "Are you
+sure?" click required. A `<noscript>` fallback button is included for JS-disabled browsers.
+
+`login-update-profile.ftl` is shown on first login when a user's profile is incomplete (no
+`firstName`/`lastName` set at registration time). Keycloak's built-in **Verify Profile** required
+action triggers this page automatically. Users fill in their name once and are never asked again.
+
+### Portal context on the login page
+
+The login page uses `client.clientId` from the FreeMarker model to detect which portal triggered
+the login redirect and shows a colour-coded badge:
+
+```
+🎓 Student Portal          👨‍🏫 Professor Portal
+[ Signing in to: 🎓 Student Portal ]   (blue badge)
+[ Signing in to: 👨‍🏫 Professor Portal ] (green badge)
+```
+
+After a failed login attempt, a hint appears suggesting the other portal in case the user has the
+right credentials but hit the wrong app:
+
+```
+💡 Have a professor account? Try the 👨‍🏫 Professor Portal instead.
+```
+
+### Register link on the login page
+
+When **User Registration** is enabled in the realm (`Realm Settings → Login → User registration: ON`),
+a "Don't have an account? Register here" link appears at the bottom of the login form. This link
+points directly to `http://localhost:8083/register` (the auth-service), not to Keycloak's built-in
+registration UI.
+
+### Deploy steps
+
+1. Copy the `university-theme` folder into `keycloak-26.x/themes/`
+2. Keycloak Admin → `university-realm` → Realm Settings → Themes → Login Theme → `university-theme`
+3. Save and restart Keycloak
+
+---
+
+## OIDC RP-Initiated Logout
+
+Both Spring Boot apps use **OIDC RP-Initiated Logout** via Spring Security's
+`OidcClientInitiatedLogoutSuccessHandler`. This is the correct approach for Keycloak 18 and later.
+
+### How it works
+
+```
+User clicks Logout
+  → Spring invalidates the local HTTP session
+  → OidcClientInitiatedLogoutSuccessHandler reads end_session_endpoint
+    from Keycloak's OpenID discovery document automatically
+  → Sends id_token_hint + post_logout_redirect_uri to Keycloak
+  → Keycloak validates the token and ends the SSO session for ALL apps
+  → Browser redirects to post_logout_redirect_uri (http://localhost:808X)
+  → Spring sees unauthenticated request → redirects to /home → login page ✅
+```
+
+### Why not the legacy logout URL
+
+The old pattern used a hardcoded logout URL with a `redirect_uri` query parameter:
+
+```
+http://localhost:8080/realms/university-realm/protocol/openid-connect/logout
+    ?redirect_uri=http://localhost:8082
+```
+
+Keycloak 18+ requires an `id_token_hint` parameter for automatic redirect on this endpoint.
+Without it, Keycloak shows an intermediate confirmation page and then lands on the Keycloak
+account console instead of your app.
+
+### Implementation in SecurityConfig
+
+```java
+private final ClientRegistrationRepository clientRegistrationRepository;
+
+public SecurityConfig(ClientRegistrationRepository clientRegistrationRepository) {
+    this.clientRegistrationRepository = clientRegistrationRepository;
+}
+
+@Bean
+public OidcClientInitiatedLogoutSuccessHandler oidcLogoutSuccessHandler() {
+    OidcClientInitiatedLogoutSuccessHandler handler =
+        new OidcClientInitiatedLogoutSuccessHandler(clientRegistrationRepository);
+    handler.setPostLogoutRedirectUri("http://localhost:8082"); // or 8081 for student-app
+    return handler;
+}
+```
+
+`ClientRegistrationRepository` is auto-created by Spring Boot from `application.yml`. Injecting it
+into `SecurityConfig` via constructor gives the logout handler everything it needs to build the
+correct end-session URL at runtime — including the `id_token_hint` from the current user's session.
+
+### Required Keycloak Admin configuration
+
+Each client must whitelist the `post_logout_redirect_uri`:
+
+```
+Keycloak Admin → university-realm → Clients
+  → professor-app → Settings → Valid post logout redirect URIs → http://localhost:8082
+  → student-app   → Settings → Valid post logout redirect URIs → http://localhost:8081
+```
+
+Without this, Keycloak rejects the redirect with an "invalid redirect URI" error.
+
+---
+
 ## Dependencies (`pom.xml`)
 
 ```xml
@@ -276,6 +567,24 @@ This is the key test that proves SSO is working.
     <artifactId>thymeleaf-extras-springsecurity6</artifactId>
 </dependency>
 ```
+
+Auth Service additionally requires:
+
+```xml
+<dependency>
+    <groupId>org.keycloak</groupId>
+    <artifactId>keycloak-admin-client</artifactId>
+    <version>26.2.5</version>  <!-- must match your Keycloak server version -->
+</dependency>
+<dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-validation</artifactId>
+</dependency>
+```
+
+---
+
+### This repo created for education and understanding Keycloak basic flow with some custom settings
 
 ---
 
